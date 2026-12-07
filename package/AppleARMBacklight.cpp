@@ -58,6 +58,7 @@ constexpr uint8_t kAddress = 0x11, kBrtLsb = 0x04, kBrtMsb = 0x05;
 // scale, not an absolute brightness. kMidNits is CoreBrightness's own default.
 constexpr uint32_t kMinNits = 2, kMidNits = 140, kMaxNits = 500;
 constexpr uint32_t kMaxLevel = 2047, kStepMs = 16, kPollMs = 1, kStepDeadlineMs = 25, kAttachMs = 250, kAttachTries = 240;
+constexpr unsigned kWriteAttempts = 3;
 
 struct Window {IOMemoryMap *map; volatile uint32_t *va;};
 Window gGcc, gSe[2];
@@ -120,7 +121,16 @@ class ShengBacklight : public IOService {
     OSDeclareDefaultStructors(ShengBacklight)
     // What one engine is doing: reading the level at start, then writing LSB and MSB of the newest level asked for.
     enum Step : uint8_t {StepNone, StepReadLsb, StepReadMsb, StepWriteLsb, StepWriteMsb};
-    struct Engine {GeniI2c bus; Step step; bool started, usable; uint8_t lsb; int32_t written; uint32_t sending; uint64_t deadline;};
+    struct Engine {
+        GeniI2c bus;
+        Step step;
+        bool started, usable;
+        uint8_t lsb;
+        int32_t written;
+        uint32_t sending;
+        unsigned writeAttempts;
+        uint64_t deadline;
+    };
     Engine engine[2] = {};
     IOWorkLoop *loop = nullptr;
     IOTimerEventSource *fade = nullptr, *tick = nullptr, *attachTimer = nullptr, *request = nullptr, *lid = nullptr, *wake = nullptr;
@@ -138,7 +148,12 @@ class ShengBacklight : public IOService {
         if (!e.usable || geni_i2c_busy(&e.bus)) return;
         int rc = 0;
         if (!e.started) {e.step = StepReadLsb; rc = geni_i2c_start_read(&e.bus, kBrtLsb);}
-        else if (e.written != (int32_t)target) {e.sending = target; e.step = StepWriteLsb; rc = geni_i2c_start_write(&e.bus, kBrtLsb, (uint8_t)(target & 7));}
+        else if (e.written != (int32_t)target && e.writeAttempts < kWriteAttempts) {
+            ++e.writeAttempts;
+            e.sending = target;
+            e.step = StepWriteLsb;
+            rc = geni_i2c_start_write(&e.bus, kBrtLsb, (uint8_t)(target & 7));
+        }
         else {e.step = StepNone; return;}
         if (rc) {e.step = StepNone; return;}
         e.deadline = after(kStepDeadlineMs);
@@ -168,12 +183,19 @@ class ShengBacklight : public IOService {
             native_backlight_stats[3 + i] = e.written;
             break;
         case StepWriteLsb:
-            if (ok) {rc = geni_i2c_start_write(&e.bus, kBrtMsb, (uint8_t)((e.sending >> 3) & 0xff)); e.step = StepWriteMsb; break;}
-            e.written = (int32_t)e.sending;  // given up: written again with the next level asked for
+            // A partial write leaves the hardware level unknown. Retry the pair from the LSB.
+            e.written = -1;
+            if (ok) {
+                rc = geni_i2c_start_write(&e.bus, kBrtMsb, (uint8_t)((e.sending >> 3) & 0xff));
+                e.step = StepWriteMsb;
+            }
             break;
         case StepWriteMsb:
-            e.written = (int32_t)e.sending;
-            if (ok) native_backlight_stats[2] = (int32_t)e.sending;
+            if (ok) {
+                e.written = (int32_t)e.sending;
+                e.writeAttempts = 0;
+                native_backlight_stats[2] = e.written;
+            }
             break;
         default:
             break;
@@ -229,7 +251,12 @@ class ShengBacklight : public IOService {
         if (!self) return;
         native_backlight_request[2] = native_backlight_request[2] + 1;
         const uint64_t request = __atomic_exchange_n(&gRequest, 0ull, __ATOMIC_ACQUIRE);
-        if (request >> 63) {native_backlight_request[3] = native_backlight_request[3] + 1; self->beginFade((uint32_t)(request >> 16) & 0xffff, (uint32_t)request & 0xffff);}
+        if (request >> 63) {
+            const uint32_t goal = (uint32_t)(request >> 16) & 0xffff;
+            native_backlight_request[3] = native_backlight_request[3] + 1;
+            self->beginFade(goal, (uint32_t)request & 0xffff);
+            self->publish(goal);
+        }
     }
     static void tickFired(OSObject *owner, IOTimerEventSource *) {
         if (ShengBacklight *self = static_cast<ShengBacklight *>(owner)) self->service();
@@ -297,8 +324,12 @@ class ShengBacklight : public IOService {
     }
 #endif
     void setLevel(uint32_t value) {
-        target = lid_backlight_level(value, lid_backlight_dark(__atomic_load_n(&gLidClosed, __ATOMIC_ACQUIRE) != 0,
-                                                              __atomic_load_n(&gSystemAsleep, __ATOMIC_ACQUIRE) != 0));
+        const uint32_t next = lid_backlight_level(value, lid_backlight_dark(__atomic_load_n(&gLidClosed, __ATOMIC_ACQUIRE) != 0,
+                                                                           __atomic_load_n(&gSystemAsleep, __ATOMIC_ACQUIRE) != 0));
+        if (target != next) {
+            target = next;
+            for (Engine &e : engine) e.writeAttempts = 0;
+        }
         kick(0); kick(1);
         armTick();
     }
@@ -317,6 +348,12 @@ class ShengBacklight : public IOService {
         fade->cancelTimeout();
         from = level;
         to = goal;
+        if (goal == level) {
+            // An explicit repeat can repair a level whose earlier attempts all failed.
+            for (Engine &e : engine) e.writeAttempts = 0;
+            setLevel(level);
+            return;
+        }
         start = now();
         nanoseconds_to_absolutetime((uint64_t)milliseconds * NSEC_PER_MSEC, &period);
         fadeStep(this, fade);
@@ -428,8 +465,9 @@ class ShengBacklight : public IOService {
         // on macOS WindowServer/corebrightnessd drive AppleARMBacklight instead of backboardd. The grant
         // (patches/xnu/zzwb-native-sandbox-grant-set-properties.patch) lets these processes set its properties, which setProperties checks itself.
         if (control == 1 && impersonate()) {
-            setProperty("NativeSandboxGrantProcess", "backboardd,WindowServer,corebrightnessd");
             setProperty("backlight-control", true);
+#if defined(XNU_TARGET_OS_OSX) && XNU_TARGET_OS_OSX
+            setProperty("NativeSandboxGrantProcess", "backboardd,WindowServer,corebrightnessd");
             // macOS BrightnessControl (BCAppleBacklightBrtControl setNits:error:) refuses direct AppleARMBacklight
             // writes unless dfr-brightness-control or force-brightness-control is present as a 1-byte non-zero OSData.
             const uint8_t force = 1;
@@ -437,6 +475,9 @@ class ShengBacklight : public IOService {
                 setProperty("force-brightness-control", data);
                 data->release();
             }
+#else
+            setProperty("NativeSandboxGrantProcess", "backboardd");
+#endif
         }
         const bool impersonated = control == 1 && gAppleClass;
         publishCalibration();
@@ -512,7 +553,6 @@ public:
         // the interrupt source, carries it: int-278 signalled the interrupt source for 345 requests and wrote none.
         __atomic_store_n(&gRequest, 1ull << 63 | (uint64_t)goal << 16 | milliseconds, __ATOMIC_RELEASE);
         request->setTimeoutUS(1);
-        publish(goal);
         return kIOReturnSuccess;
     }
 };
