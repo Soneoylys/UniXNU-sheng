@@ -40,6 +40,14 @@ static void finishUnitScalePolicy(bool keep) {
     }
     OSSafeReleaseNULL(unitScaleChosen);unitScaleAdded=false;unitRotationAdded=false;
 }
+// Panel rotation for the UI, in degrees (sheng-display-rotation: 0, 90, 180 or 270; anything else is 0). MobileGestalt turns
+// /chosen display-rotation into main-screen-orientation and QuartzCore into the display's native orientation: UIKit then sees
+// a portrait screen. QuartzCore keeps the panel-sized canvas and passes no rotation to IOMobileFramebuffer (24A446
+// IOMFBDisplay::set_physical_and_canvas_sizes, IOMFBFlipBook::swap_frame), so swaps and the GOP mode stay unrotated.
+static uint32_t chosenUiRotation(void) {
+    uint32_t degrees=0;PE_parse_boot_argn("sheng-display-rotation",&degrees,sizeof(degrees));
+    return degrees==90 || degrees==180 || degrees==270?degrees:0;
+}
 static bool publishOrMatchWord(IORegistryEntry *entry,const char *key,uint32_t value,bool &added) {
     OSObject *previous=entry->getProperty(key);
     if(previous) {
@@ -467,7 +475,7 @@ __attribute__((noinline)) bool native_legacy_gop_mapping_observed(IOService *obj
     // panel timing, an Apple device identity or a synthesized mode list.
     unitScaleChosen=IORegistryEntry::fromPath("/chosen",gIODTPlane);
     if(!unitScaleChosen || !publishOrMatchWord(unitScaleChosen,"display-scale",enabled,unitScaleAdded) ||
-       !publishOrMatchWord(unitScaleChosen,"display-rotation",video.v_rotate,unitRotationAdded)) {
+       !publishOrMatchWord(unitScaleChosen,"display-rotation",chosenUiRotation(),unitRotationAdded)) {
         finishUnitScalePolicy(false);return false;
     }
     OSData *scale=OSDynamicCast(OSData,unitScaleChosen->getProperty("display-scale"));
@@ -478,7 +486,7 @@ __attribute__((noinline)) bool native_legacy_gop_mapping_observed(IOService *obj
     }
     memcpy(&actualScale,scale->getBytesNoCopy(),4);memcpy(&actualRotation,rotation->getBytesNoCopy(),4);
     native_legacy_chosen_scale=actualScale;native_legacy_chosen_rotation=actualRotation;
-    native_legacy_unit_scale_status=actualScale==enabled && actualRotation==video.v_rotate?0:2;
+    native_legacy_unit_scale_status=actualScale==enabled && actualRotation==chosenUiRotation()?0:2;
     if(native_legacy_unit_scale_status){finishUnitScalePolicy(false);return false;}
     return true;
 }
