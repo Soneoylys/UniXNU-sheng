@@ -15,13 +15,23 @@ MACOS = os.environ.get('UNIXNU_XNU_TARGET') == 'macosx'
 
 # Part -> clang optimization flag on iPadOS.
 IPADOS = {
-    'board': '-O3',   # package/ board drivers and probes (build-gop-legacy-display-27.py)
-    'wifi': '-O3',    # Ath12kWifi: ath12k, mac80211, cfg80211 (build-ath12k-wifi.py)
-    'iris': '-O3',    # QcomIris video codec driver and VideoToolbox host (build-qcom-iris.py, build-gop-legacy-display-27.py)
+    'board': '-O3',   # package/ board drivers and probes (build-gop-legacy-display-27.py, build-sheng-source-storage.py)
+    # Package run 47729459408 was 1.19 MiB over with every part at -O3. The owner's order for lowering: rarely-run board
+    # files, then Iris, then WiFi to -Oz; the runtime board drivers and the XNU core stay at -O3 as long as possible.
+    'wifi': '-Oz',    # Ath12kWifi: ath12k, mac80211, cfg80211 (build-ath12k-wifi.py)
+    'iris': '-Oz',    # QcomIris video codec driver and VideoToolbox host (build-qcom-iris.py, build-gop-legacy-display-27.py)
 }
 
-# Board source file stem -> flag on iPadOS, for files whose code runs rarely (boot, diagnostics) and can be smaller.
-IPADOS_FILES = {}
+# Board source file stem -> flag on iPadOS, for files whose code runs once at boot, loads firmware once, or only serves
+# diagnostics. Storage I/O, verified-root hashing, SMMU, keystore and the runtime drivers are not listed and stay at -O3.
+_RARELY_RUN = (
+    'BootLog', 'BootLogDefaults', 'BootReset', 'BootProgress', 'BootUiTraceProbe', 'BootProcessProbe', 'BootProcessWorker',
+    'BootWatchdogPolicy', 'BootDiagExport', 'BootLatencyTrace', 'BootFaultProbe', 'SourceRootPolicies', 'SourceRootBinding',
+    'RootAnchor', 'WifiFirmware', 'BluetoothFirmware', 'AdspFirmware', 'FatVolume', 'MhiBoot', 'QcomMdt', 'QcomDevAuth',
+    'AcceleratorABIProbe', 'AdrenoCompilerProbe', 'AdrenoPM4Probe', 'OriginalGPUClientABIProbe', 'OriginalGPUProviderProbe',
+    'OfflineGPUBrokerProbe', 'MobileDisplayProviderProbe', 'IpadosWeakDefaults',
+)
+IPADOS_FILES = {stem: '-Oz' for stem in _RARELY_RUN}
 
 
 def level(part, macos_flag):

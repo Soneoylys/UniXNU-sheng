@@ -219,6 +219,30 @@ jobs:
           else:
               print('UniXNU translator patch list changed; no extra patch')
           PY
+      - name: per-file optimization in the source storage build
+        # UniXNU's build-sheng-source-storage.py compiles BootLog.c and the other boot, diagnostic and firmware files with the
+        # kernel recipe's level. Let the device's scripts/sheng_optimize.py (copied into the build tree's scripts) set each file.
+        run: |
+          python3 - <<'PY'
+          import pathlib
+          p = pathlib.Path('UniXNU/scripts/build-sheng-source-storage.py')
+          s = p.read_text()
+          old = "        command = build.compile_command(record, source, output, includes, flags)\n"
+          new = old + ("        try:\n"
+                       "            import sheng_optimize\n"
+                       "            level = sheng_optimize.board_file(source.stem)\n"
+                       "            if level:\n"
+                       "                command.append(level)\n"
+                       "        except ImportError:\n"
+                       "            pass\n")
+          if 'sheng_optimize' in s:
+              print('source storage: per-file levels already wired')
+          elif s.count(old) == 1:
+              p.write_text(s.replace(old, new))
+              print('source storage: per-file levels from sheng_optimize.py')
+          else:
+              raise SystemExit('UniXNU build-sheng-source-storage.py changed; review the per-file optimization hook')
+          PY
       - name: outlined tail calls in the PAC rewrite
         # UniXNU c5e49246's scripts/rust-pac-rewrite.py accepts a br at the end of a machine-outlined function as a tail call only through
         # x0..x17. The iPadOS 27 bridge from translator 87a869f7 has br x23 in _OUTLINED_FUNCTION_38, and the plugin build stopped
