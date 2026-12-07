@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   extract:
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 120
     env:
       URL: https://updates.cdn-apple.com/2026FallFCS/6074e110-d48d-40c2-b0e8-b611520941a3/iPad17,1,iPad17,2,iPad17,3,iPad17,4_27.0.1_24A446_Restore.ipsw
