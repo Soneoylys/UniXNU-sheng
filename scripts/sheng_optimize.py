@@ -23,16 +23,23 @@ IPADOS = {
     'iris': '-Oz',    # QcomIris video codec driver and VideoToolbox host (build-qcom-iris.py, build-gop-legacy-display-27.py)
 }
 
-# Board source file stem -> flag on iPadOS, for files whose code runs once at boot, loads firmware once, or only serves
-# diagnostics. Storage I/O, verified-root hashing, SMMU, keystore and the runtime drivers are not listed and stay at -O3.
+# Board source file stem -> flag on iPadOS. The initial group covers startup, firmware and diagnostics.
 _RARELY_RUN = (
     'BootLog', 'BootLogDefaults', 'BootReset', 'BootProgress', 'BootUiTraceProbe', 'BootProcessProbe', 'BootProcessWorker',
     'BootWatchdogPolicy', 'BootDiagExport', 'BootLatencyTrace', 'BootFaultProbe', 'SourceRootPolicies', 'SourceRootBinding',
     'RootAnchor', 'WifiFirmware', 'BluetoothFirmware', 'AdspFirmware', 'FatVolume', 'MhiBoot', 'QcomMdt', 'QcomDevAuth',
     'AcceleratorABIProbe', 'AdrenoCompilerProbe', 'AdrenoPM4Probe', 'OriginalGPUClientABIProbe', 'OriginalGPUProviderProbe',
-    'OfflineGPUBrokerProbe', 'MobileDisplayProviderProbe', 'IpadosWeakDefaults',
+    'OfflineGPUBrokerProbe', 'MobileDisplayProviderProbe', 'IpadosWeakDefaults', 'BacklightProbe', 'DisplayTimingProbe',
+    'KeyStoreProbe', 'ShengDpuObservation',
 )
 IPADOS_FILES = {stem: '-Oz' for stem in _RARELY_RUN}
+IPADOS_FILES.update({
+    # Package #41 exceeded the collection code window by one 16 KiB page.
+    # These files cover GPU bring-up and control, display service setup and AudioReach messages.
+    'GpuPowerProbe': '-Oz',
+    'LegacyDisplayProbe': '-Os',
+    'ShengAudioReach': '-Oz',
+})
 
 
 def level(part, macos_flag):

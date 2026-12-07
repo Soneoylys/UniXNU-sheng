@@ -10,7 +10,7 @@ summary = "Xiaomi Pad 6S Pro 12.4 uses shared SM8550 support and board-owned sto
 id = "configuration"
 status = "implemented"
 components = []
-paths = ["board.toml", "feeds.toml", "configs/**", ".gitmodules", ".github/**", ".gitignore"]
+paths = ["board.toml", "feeds.toml", "configs/**", "scripts/sheng_optimize.py", ".gitmodules", ".github/**", ".gitignore"]
 inputs = ["SM8550, the default iPadOS 27.0.1 profile (24A446), the macOS 27.3 override (26C5035r), and pinned arm64e component sources."]
 configuration = ["board.soc_source = sm8550; board.os_profile = ipados-27.0.1-24A446; schema_version = 2.", "The device owns ShengUfs, ShengHidInput, ShengNovatekTouch and ShengPreflight submodules."]
 procedure = ["Read https://unixnu.com/porting/device-repository and https://unixnu.com/porting/records.", "Run ./unixnu defconfig sheng_ipados27_defconfig -D ../UniXNU-sheng from UniXNU.", "Run ./unixnu status --json -D ../UniXNU-sheng and review profiles, components, source pins and patch order.", "For macOS, select sheng_macos_defconfig with --os macos-27 and pass --os macos-27 to each build command."]
@@ -24,6 +24,10 @@ kind = "source"
 reference = "board.toml"
 result = "Implementation and configuration described in this section"
 
+[[area.evidence]]
+kind = "source"
+reference = "scripts/sheng_optimize.py"
+result = "Package 41 compiled the iPadOS XNU core at -O2 and reached prelink with the native code 16 KiB over its window. Board startup, GPU control and AudioReach message construction use size optimization in the next build. The default for the other board sources stays at -O3."
 
 [[area.evidence]]
 kind = "source"
