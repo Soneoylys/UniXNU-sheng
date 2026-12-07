@@ -14,7 +14,11 @@ permissions:
 
 jobs:
   extract:
-    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-15-intel]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 120
     env:
       URL: https://updates.cdn-apple.com/2026FallFCS/6074e110-d48d-40c2-b0e8-b611520941a3/iPad17,1,iPad17,2,iPad17,3,iPad17,4_27.0.1_24A446_Restore.ipsw
@@ -22,6 +26,16 @@ jobs:
     steps:
       - name: tools
         run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            url=$(curl -s https://api.github.com/repos/blacktop/ipsw/releases/latest -H "Authorization: Bearer ${{ github.token }}"                   | jq -r '.assets[].browser_download_url' | grep -E '_linux_x86_64\.tar\.gz$' | head -1)
+            echo "$url"; mkdir -p "$HOME/.local/bin" /tmp/ipsw-dl
+            curl -sL "$url" | tar xz -C /tmp/ipsw-dl
+            install "$(find /tmp/ipsw-dl -type f -name ipsw | head -1)" "$HOME/.local/bin/ipsw"
+            echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+            "$HOME/.local/bin/ipsw" version
+            df -h .
+            exit 0
+          fi
           if ! brew install blacktop/tap/ipsw; then
             brew install go
             GOBIN="$HOME/.local/bin" go install github.com/blacktop/ipsw/cmd/ipsw@v3.1.743
@@ -62,6 +76,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: display-rotation-24A446
+          name: display-rotation-24A446-${{ matrix.os }}
           path: out
           retention-days: 1
