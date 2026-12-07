@@ -2,6 +2,11 @@ The native iPadOS 27 kernel (DEVELOPMENT, arm64) and the drivers that reuse its 
 ArmCpu, GopFramebuffer and the other components) build at -O3 instead of -O2, for speed. RELEASE stays at -O2: the
 fileset reference that pairs native functions with the 24A446 kernelcache keeps Apple's flags.
 
+Two files keep -O2: their inline assembly defines labels, and -O3 may duplicate the code around it, so the
+assembler sees the label twice (package run 47725817077: fbt_arm.c "symbol 'Ldtrace_invop_callsite_post_label' is
+already defined"). fbt_arm.c is the DTrace function-boundary trap; machine_routines.c defines the memory probe's
+labelled load (window-outside-memory-adoption.patch), which must be a single instruction.
+
 --- a/makedefs/MakeInc.def
 +++ b/makedefs/MakeInc.def
 @@ -494,7 +494,7 @@
@@ -13,3 +18,25 @@ fileset reference that pairs native functions with the 24A446 kernelcache keeps 
  CFLAGS_KASANARM64 = $(CFLAGS_DEVELOPMENTARM64)
  CFLAGS_DEBUGARM64 = -O0
  CFLAGS_SPTMARM64 = $(CFLAGS_DEVELOPMENTARM64)
+--- a/bsd/conf/Makefile.arm64
++++ b/bsd/conf/Makefile.arm64
+@@ -4,6 +4,8 @@
+ 
+ # Inline assembly doesn't interact well with LTO
+ fbt_arm.o_CFLAGS_ADD += $(CFLAGS_NOLTO_FLAG)
++# Its inline assembly defines labels, which code duplication at -O3 repeats.
++fbt_arm.o_CFLAGS_ADD += -O2
+ 
+ kern_csr.o_INCFLAGS += -I$(SRCROOT)/osfmk
+ kern_debug.o_INCFLAGS += -I$(SRCROOT)/osfmk
+--- a/osfmk/conf/Makefile.arm64
++++ b/osfmk/conf/Makefile.arm64
+@@ -42,6 +42,8 @@
+ 
+ lz4.o_CFLAGS_ADD += -fbuiltin -O3
+ vfp_state_test.o_CFLAGS_ADD += -mno-implicit-float
++# The memory probe's labelled load is inline assembly that must stay a single copy.
++machine_routines.o_CFLAGS_ADD += -O2
+ 
+ 
+ ######################################################################
