@@ -1,0 +1,67 @@
+name: sheng display rotation lab
+
+# Read-only analysis of iPadOS 27 (24A446) userland for the landscape-only app work: extracts the
+# display/orientation frameworks from the dyld cache as standalone Mach-Os with symbols, plus backboardd
+# and SpringBoard, and symbolized lists/disassembly for the functions of interest. Runs on pushes to
+# lab/display-rotation only. The artifact is kept for one day.
+
+on:
+  push:
+    branches: [lab/display-rotation]
+
+permissions:
+  contents: read
+
+jobs:
+  extract:
+    runs-on: macos-26
+    timeout-minutes: 120
+    env:
+      URL: https://updates.cdn-apple.com/2026FallFCS/6074e110-d48d-40c2-b0e8-b611520941a3/iPad17,1,iPad17,2,iPad17,3,iPad17,4_27.0.1_24A446_Restore.ipsw
+      HOMEBREW_NO_AUTO_UPDATE: 1
+    steps:
+      - name: tools
+        run: |
+          if ! brew install blacktop/tap/ipsw; then
+            brew install go
+            GOBIN="$HOME/.local/bin" go install github.com/blacktop/ipsw/cmd/ipsw@v3.1.743
+            echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          fi
+      - name: dyld cache and binaries
+        run: |
+          set -x
+          mkdir -p work out
+          ipsw extract --remote --dyld --dyld-arch arm64e -o work "$URL"
+          ipsw extract --remote --files --pattern '(usr/libexec/backboardd|CoreServices/SpringBoard\.app/SpringBoard)$' -o work "$URL" || true
+          find work -maxdepth 6 -type f | head -100
+      - name: frameworks with symbols
+        run: |
+          set -x
+          cache=$(find work -name dyld_shared_cache_arm64e -type f | head -1)
+          for img in QuartzCore IOMobileFramebuffer FrontBoardServices FrontBoard BackBoardServices \
+                     BackBoardHIDEventFoundation GraphicsServices libMobileGestalt.dylib CoreMotion \
+                     SpringBoardServices CoreBrightness; do
+            ipsw dyld extract "$cache" "$img" --objc --stubs --slide -o out/frameworks || echo "extract failed: $img"
+            ipsw dyld symaddr "$cache" --image "$img" > "out/symbols-$img.txt" 2>&1 || true
+          done
+          # UIKitCore is large: symbols only, filtered.
+          ipsw dyld symaddr "$cache" --image UIKitCore 2>&1 | grep -i -E 'orient|rotat|nativeBounds|nativeScale|_UIScreen|FBSDisplay' > out/symbols-UIKitCore-filtered.txt || true
+          find work -type f \( -name backboardd -o -name SpringBoard \) -exec cp {} out/ \;
+      - name: focused disassembly
+        run: |
+          cache=$(find work -name dyld_shared_cache_arm64e -type f | head -1)
+          for img in QuartzCore IOMobileFramebuffer; do
+            grep -i -E 'rotat|orient|SwapSetLayer|SwapEnd|SwapBegin|framebuffer.*size|SupportsRotation' "out/symbols-$img.txt" \
+              | awk '{print $1}' | tr -d ':' | grep -E '^0x' | sort -u | head -400 > "out/addrs-$img.txt" || true
+            while read -r a; do
+              ipsw dyld disass "$cache" --vaddr "$a" --symbols --demangle 2>/dev/null
+              echo "----"
+            done < "out/addrs-$img.txt" > "out/disass-$img.txt"
+          done
+          ls -la out out/frameworks || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: display-rotation-24A446
+          path: out
+          retention-days: 1
