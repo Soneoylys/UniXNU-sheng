@@ -23,6 +23,11 @@ on:
       data_seed_sha256:
         description: "Required SHA-256 when data_seed_url is supplied"
         type: string
+      runner:
+        description: "Runner: GitHub's macos-26, or the owner's self-hosted Intel Mac (sheng-hackintosh) when hosted runners are unavailable"
+        type: choice
+        options: ["macos-26", "sheng-hackintosh"]
+        default: "macos-26"
 
 permissions:
   contents: read
@@ -33,7 +38,7 @@ concurrency:
 
 jobs:
   package:
-    runs-on: macos-26
+    runs-on: ${{ inputs.runner || 'macos-26' }}
     timeout-minutes: 360
     steps:
       - uses: actions/checkout@v4
@@ -53,6 +58,17 @@ jobs:
           submodules: recursive
       - name: tools
         run: |
+          if [ "$RUNNER_ENVIRONMENT" = self-hosted ]; then
+            # The self-hosted Intel Mac carries MacPorts LLVM 22, lld, dtc, mtools and ipsw on the PATH of the runner's .env
+            # (~/actions-runner/.env from ~/unixnu-build/env.sh) and a `brew --prefix` shim; nothing is installed here.
+            ok=1
+            for t in clang xcodebuild make git ninja cmake dtc fdtget fdtput aea compression_tool mformat mcopy ipsw                      lld-link llvm-lib llvm-rc llvm-nm llvm-objcopy cargo rustc; do
+              command -v "$t" >/dev/null || { echo "missing tool: $t"; ok=0; }
+            done
+            uname -m; xcodebuild -version | head -1; clang --version | head -1
+            [ "$ok" = 1 ]
+            exit 0
+          fi
           brew install dtc llvm lld cmake mtools ninja glslang shaderc spirv-tools bison pkgconf rustup blacktop/tap/ipsw
           {
             echo "$HOME/.cargo/bin"
