@@ -1,7 +1,8 @@
 """Optimization levels of the sheng board parts in the iPadOS 27 native kernel.
 
 The XNU core and the components that reuse its compile recipe (Adreno740, ShengUfs, ArmCpu, GopFramebuffer and the
-others) take CFLAGS_DEVELOPMENTARM64 from patches/xnu-12377/ipados27-speed. The board parts below are compiled by
+others) take CFLAGS_DEVELOPMENTARM64: -O2 (XNU's own value); patches/xnu-12377/ipados27-speed makes it -O3 but is not in
+board.toml patch_series since package run 47734202488 (656 KiB over with it). The board parts below are compiled by
 this repository's scripts. All native code of the 24A446 collection must fit between the retained kext code and the
 collection __DATA (XnuPrelink fileset_layout.py), so a part that does not fit at -O3 is lowered here, the part with
 the least effect on speed first.

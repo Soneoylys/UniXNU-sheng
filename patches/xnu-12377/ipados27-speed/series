@@ -1,3 +1,5 @@
+# NOT IN board.toml patch_series since 2026-12-07: package run 47734202488 was 656 KiB over with the XNU core at -O3, so the
+# owner set it back to -O2. Add device:patches/xnu-12377/ipados27-speed/series to the iPadOS 27 patch_series to use it again.
 # iPadOS 27 (24A446) only: the native DEVELOPMENT kernel and the components built with its recipe at -O3 (scripts/sheng_optimize.py
 # sets the board parts). The native code must fit below the 24A446 collection __DATA; see XnuPrelink fileset_layout.py.
 xnu-development-o3.patch
