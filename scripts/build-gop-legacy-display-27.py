@@ -14,6 +14,7 @@ import struct
 import subprocess
 import sys
 from kernel_target import ARCH, IOS_VERSION, TRIPLE
+import sheng_optimize
 # The OS profile's build selects the class fixtures: the reviewed iPadOS 27 ones, or the macOS 27.3 ones that
 # gen-board-abi.py writes from the symbols of the macOS collection.
 BUILD = os.environ.get('UNIXNU_IPSW_BUILD') or '24A446'
@@ -289,10 +290,12 @@ r = json.loads((ROOT / 'build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELO
 source = ROOT / 'kits/sheng/LegacyDisplayProbe.cpp'
 
 
-# The kernel's recipes compile with -O2. On iPadOS the board objects take -Oz: the native text of the 24A446 collection runs into its
-# __DATA otherwise (package run #12 was 32 KiB over with the WiFi stack already at -Os; run 44647581692 was 16 KiB over with the
-# board objects at -Os). macOS keeps the kernel's flags.
-BOARD_OPTIMIZE = () if MACOS else ('-Oz',)
+# The kernel's recipes compile at CFLAGS_DEVELOPMENTARM64. On iPadOS each board object takes its level from sheng_optimize.py: the
+# native text of the 24A446 collection has to fit below the collection __DATA (package run #12 was 32 KiB over, run 44647581692
+# 16 KiB over, run 47471457070 48 KiB over). macOS keeps the kernel's flags.
+def board_optimize(src):
+    flag = sheng_optimize.board_file(Path(src).stem)
+    return (flag,) if flag else ()
 
 
 def compile_cpp(src, dst, extra=()):
@@ -312,7 +315,7 @@ def compile_cpp(src, dst, extra=()):
             cmd.append(value)
         i += 1
     cmd += ['-Wall', '-Wextra', '-Werror', '-Wno-unused-parameter', '-Wno-unnecessary-virtual-specifier', '-Wno-c99-designator',
-            '-Wno-reorder-init-list', '-Wno-deprecated-enum-enum-conversion', '-I', str(ROOT / '.cache/xnu-work/osfmk'), *BOARD_OPTIMIZE, *extra]
+            '-Wno-reorder-init-list', '-Wno-deprecated-enum-enum-conversion', '-I', str(ROOT / '.cache/xnu-work/osfmk'), *board_optimize(src), *extra]
     run(cmd, cwd=r['directory'])
 
 
@@ -333,7 +336,7 @@ def compile_c(src, dst, recipe='osfmk/DEVELOPMENT/startup.o.json'):
         elif not value.startswith('-W'):
             cmd.append(value)
         i += 1
-    cmd += ['-Wall', '-Wextra', '-Werror', '-mgeneral-regs-only', '-I', str(ROOT / '.cache/xnu-work/osfmk'), '-I', str(ROOT / 'kits/sheng'), *BOARD_OPTIMIZE]
+    cmd += ['-Wall', '-Wextra', '-Werror', '-mgeneral-regs-only', '-I', str(ROOT / '.cache/xnu-work/osfmk'), '-I', str(ROOT / 'kits/sheng'), *board_optimize(src)]
     run(cmd, cwd=rc['directory'])
 
 
@@ -747,7 +750,7 @@ iris_flags = ('-I', str(IRIS / 'include'), '-I', str(IRIS / 'kernel'), '-I', str
               '-I', str(IRIS / 'deps/linux/drivers/media/platform/qcom/iris'), '-I', str(ROOT / 'kits/Sm8550Platform'), '-I', str(ROOT / 'kits/ArmSmmu4K'))
 for src in (KITS / 'VideoProbe.cpp', KITS / 'VideoToolboxProbe.cpp', IRIS / 'kernel/IrisMedia.cpp', IRIS / 'kernel/VtHost.cpp',
             IRIS / 'kernel/VtParavirt.cpp'):
-    compile_cpp(src, IRIS_OUT / (src.stem + '.o'), iris_flags + ('-Os' if MACOS else '-Oz',))   # native text is short of room
+    compile_cpp(src, IRIS_OUT / (src.stem + '.o'), iris_flags + (sheng_optimize.level('iris', '-Os'),))
 run([llvm / 'llvm-objcopy', '--remove-section=__DATA,__mod_init_func', '--globalize-symbol=__GLOBAL__sub_I_VtParavirt.cpp',
      IRIS_OUT / 'VtParavirt.o', IRIS_OUT / 'VtParavirt.late.o'])
 input_objects += [IRIS_OUT / 'VideoProbe.o', IRIS_OUT / 'VideoToolboxProbe.o', IRIS_OUT / 'IrisMedia.o', IRIS_OUT / 'VtHost.o',

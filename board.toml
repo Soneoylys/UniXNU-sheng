@@ -218,7 +218,7 @@ ramdisk_max_bytes = 199229440
 ["os_overrides"."ipados-27.0.1-24A446"."kernel"]
 # The macOS memory window for iPadOS 27: the two XNU patches the macOS series carries (window-memory-excluded-ranges and
 # window-outside-memory-adoption), applied after the device series.
-"patch_series" = ["arch:patches/xnu/series", "soc:patches/xnu-12377/series", "os:patches/xnu/series", "device:patches/xnu-12377/series", "device:patches/xnu-12377/ipados27-memory/series"]
+"patch_series" = ["arch:patches/xnu/series", "soc:patches/xnu-12377/series", "os:patches/xnu/series", "device:patches/xnu-12377/series", "device:patches/xnu-12377/ipados27-memory/series", "device:patches/xnu-12377/ipados27-speed/series"]
 
 ["os_overrides"."ipados-27.0.1-24A446"."payload"."adt"]
 # As macOS 27.3 on the same 8 GiB tablet: a 6 GiB window over DRAM bank 1 from 0x880000000. DarwinBoot lists the inaccessible

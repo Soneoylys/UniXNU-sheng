@@ -1,0 +1,3 @@
+# iPadOS 27 (24A446) only: the native DEVELOPMENT kernel and the components built with its recipe at -O3 (scripts/sheng_optimize.py
+# sets the board parts). The native code must fit below the 24A446 collection __DATA; see XnuPrelink fileset_layout.py.
+xnu-development-o3.patch

@@ -177,7 +177,28 @@ jobs:
           old = "raise ValueError(f'Native {segment[\"name\"]} overlaps a retained segment')"
           new = ("raise ValueError(f'Native {segment[\"name\"]} overlaps a retained segment: {begin:#x}..{end:#x} meets '"
                  " + ', '.join(f'{b:#x}..{e:#x}' for b, e in self.occupied + placed if begin < e and b < end))")
-          p.write_text(s.replace(old, new))
+          s = s.replace(old, new)
+          # Always print the native code budget: the room left below the collection __DATA, and the kexts at the end of the code
+          # root (retained or not), so the room that leaving a retained kext out would give is known.
+          anchor = "        code_end = self.end('__KLD')\n"
+          report = '''        code_end = self.end('__KLD')
+                  from kc_image import Image as _Image
+                  _top = []
+                  for _name, (_, _offset) in cache.entries.items():
+                      for _seg in _Image(cache.data, _offset).segments:
+                          if _seg['size'] and code['va'] <= _seg['va'] < code['va'] + code['size']:
+                              _top.append((_seg['va'] + _seg['size'], _seg['va'], _name, _seg['name'],
+                                           _name != 'com.apple.kernel' and (closure is None or _name in closure)))
+                  _top.sort(reverse=True)
+                  print(f"native budget: __TEXT_EXEC at {self.placements['__TEXT_EXEC']:#x} size {self.segment('__TEXT_EXEC')['size']:#x}, "
+                        f"__KLD {self.segment('__KLD')['size']:#x}, code end {code_end:#x}, __DATA {self.roots['__DATA']['va']:#x}, "
+                        f"room {self.roots['__DATA']['va'] - code_end} bytes; code root {code['va']:#x}..{code['va'] + code['size']:#x}", flush=True)
+                  for _end, _begin, _name, _sname, _kept in _top[:60]:
+                      print(f"  code root {_begin:#x}..{_end:#x} {_end - _begin:>9} {'kept' if _kept else 'free'} {_name} {_sname}", flush=True)
+          '''
+          if anchor in s and 'native budget:' not in s:
+              s = s.replace(anchor, report, 1)
+          p.write_text(s)
           PY
       - name: Metal bridge on iPadOS
         # metal2vulkan 46e7cc96 (UniXNU main's translator pin) defines read_pages for Linux, macOS and Windows only, so the
@@ -236,6 +257,62 @@ jobs:
             args+=(--init-data)
           fi
           scripts/package.sh "${args[@]}"
+      - name: native code size report
+        # Diagnostic only: the instruction bytes of each board part's objects and of the native kernel, to choose optimization levels
+        # that fit below the 24A446 collection data (scripts/sheng_optimize.py).
+        if: always() && inputs.os == '27'
+        run: |
+          python3 - <<'PY'
+          import collections, glob, os, struct, subprocess
+          def code_bytes(path):
+              data = open(path, 'rb').read()
+              if len(data) < 32 or struct.unpack_from('<I', data)[0] != 0xfeedfacf:
+                  return 0
+              ncmds = struct.unpack_from('<I', data, 16)[0]
+              off, total = 32, 0
+              for _ in range(ncmds):
+                  cmd, size = struct.unpack_from('<II', data, off)
+                  if cmd == 0x19:
+                      nsects = struct.unpack_from('<I', data, off + 64)[0]
+                      for k in range(nsects):
+                          sec = off + 72 + k * 80
+                          sz = struct.unpack_from('<Q', data, sec + 40)[0]
+                          flags = struct.unpack_from('<I', data, sec + 64)[0]
+                          if flags & 0x80000400:
+                              total += sz
+                  off += size
+              return total
+          trees = glob.glob('UniXNU/out/sheng/ipados-*/*/tree')
+          if not trees:
+              raise SystemExit('no tree')
+          build = os.path.join(trees[0], 'build')
+          groups, files = collections.Counter(), []
+          for root, _, names in os.walk(build):
+              if '/xnu/' in root + '/' or 'fileset-reference' in root or 'native-metal' in root or 'adreno-metal' in root:
+                  continue
+              for n in names:
+                  if not n.endswith('.o') or n.endswith('.late.o'):
+                      continue
+                  path = os.path.join(root, n)
+                  if os.path.exists(path[:-2] + '.late.o'):
+                      path = path[:-2] + '.late.o'
+                  b = code_bytes(path)
+                  if b:
+                      rel = os.path.relpath(path, build)
+                      groups[rel.split(os.sep)[0]] += b
+                      files.append((b, rel))
+          print('== code bytes by build directory')
+          for g, b in groups.most_common():
+              print(f'{b:>10} {g}')
+          print('== largest objects')
+          for b, rel in sorted(files, reverse=True)[:80]:
+              print(f'{b:>10} {rel}')
+          for kernel in glob.glob(os.path.join(build, 'xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837.unstripped.noctf')):
+              out = subprocess.run(['otool', '-l', kernel], capture_output=True, text=True).stdout
+              for block in out.split('Load command')[1:]:
+                  if 'segname __TEXT_EXEC' in block and 'cmd LC_SEGMENT_64' in block:
+                      print('native kernel', [l.strip() for l in block.splitlines() if 'vmsize' in l][:1])
+          PY
       - name: native kernel data report
         # Diagnostic only, after a failed package: the native kernel's __DATA sections and its largest __DATA symbols.
         if: failure()
