@@ -27,7 +27,7 @@ jobs:
       - name: tools
         run: |
           if [ "$RUNNER_OS" = Linux ]; then
-            url=$(curl -s https://api.github.com/repos/blacktop/ipsw/releases/latest -H "Authorization: Bearer ${{ github.token }}"                   | jq -r '.assets[].browser_download_url' | grep -E '_linux_x86_64\.tar\.gz$' | head -1)
+            url=$(curl -s https://api.github.com/repos/blacktop/ipsw/releases/latest -H "Authorization: Bearer ${{ github.token }}"                   | jq -r '.assets[].browser_download_url' | grep -E '/ipsw_[0-9.]+_linux_x86_64\.tar\.gz$' | head -1)
             echo "$url"; mkdir -p "$HOME/.local/bin" /tmp/ipsw-dl
             curl -sL "$url" | tar xz -C /tmp/ipsw-dl
             install "$(find /tmp/ipsw-dl -type f -name ipsw | head -1)" "$HOME/.local/bin/ipsw"
@@ -36,9 +36,11 @@ jobs:
             df -h .
             exit 0
           fi
-          if ! brew install blacktop/tap/ipsw; then
+          brew tap blacktop/tap || true
+          brew trust blacktop/tap || true
+          if ! brew install --formula blacktop/tap/ipsw; then
             brew install go
-            GOBIN="$HOME/.local/bin" go install github.com/blacktop/ipsw/cmd/ipsw@v3.1.743
+            GOBIN="$HOME/.local/bin" go install github.com/blacktop/ipsw/v3/cmd/ipsw@latest
             echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           fi
       - name: dyld cache and binaries
