@@ -200,26 +200,6 @@ jobs:
               s = s.replace(anchor, report, 1)
           p.write_text(s)
           PY
-      - name: orientation hook in the AppSync library
-        # backboardd loads UniXNUAppSync.dylib (UniXNU scripts/appsync, with BacklightMode.m). ci/appsync/OrientationLock.m
-        # answers backboardd's CoreMotion orientation calls with sheng-orientation, so the interface turns landscape when
-        # sheng-display-rotation makes the main display portrait. Stops the run if UniXNU's compile line changes.
-        run: |
-          python3 - <<'PY'
-          import pathlib, shutil, sys
-          root = pathlib.Path('UniXNU/scripts/appsync')
-          shutil.copy2('device/ci/appsync/OrientationLock.m', root / 'OrientationLock.m')
-          p = root / 'build.py'
-          s = p.read_text()
-          old = "ROOT / 'BacklightMode.m', "
-          if "ROOT / 'OrientationLock.m'" in s:
-              print('orientation hook: already in the build')
-          elif s.count(old) == 1:
-              p.write_text(s.replace(old, old + "ROOT / 'OrientationLock.m', ", 1))
-              print('orientation hook: added to the AppSync library')
-          else:
-              sys.exit('UniXNU scripts/appsync/build.py compile line changed; update the orientation hook step')
-          PY
       - name: Metal bridge on iPadOS
         # metal2vulkan 46e7cc96 (UniXNU main's translator pin) defines read_pages for Linux, macOS and Windows only, so the
         # iPadOS bridge (aarch64-apple-ios) stopped with E0425 in copied.rs. ci/metal2vulkan/0065-read-pages-on-ios.patch gives
