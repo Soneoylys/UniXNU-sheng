@@ -11,6 +11,13 @@
    "original_sha256": "392c95f5d1bfc12d57b6fbd680d3630e803ff30d70dcc69e9ea12f0be46fb53b",
    "native_symbol": "_ml_at_interrupt_context",
    "evidence": "Reads DAIF and returns 0 when IRQ, FIQ or SError is unmasked; otherwise loads thread->machine.CpuDatap from tpidr_el1 (+0x1b8), then cpu_int_state (+0xd0), and returns whether it is non-NULL. Source: osfmk/arm/machine_routines_common.c ml_at_interrupt_context. The release reference _ml_at_interrupt_context has the same 13 instructions except the CpuDatap offset (+0x1b0). It sits between sched_perfcontrol_ml_set_interrupts_without_measurement and ml_stack_remaining in both images. Callers: AppleUSBXHCI and IOPCIFamily (package run 44664988530)."
+  },
+  {
+   "original": "0xfffffe000ad94e9c",
+   "original_size": 84,
+   "original_sha256": "15e9c81465efac6623f23e50ec9ccfe028aa75f4b8d009b2ad9962c2639727a8",
+   "native_symbol": "_thread_set_allocation_name",
+   "evidence": "Loads the PAC-signed thread kernel state from tpidr_el1 (+0x150, discriminator 0x6d42), reads allocation_name (+0xc0), stores the new name only when the new or the current name is NULL, and returns the previous name. Source: osfmk/kern/thread.c thread_set_allocation_name. It sits between thread_get_ipc_propagate_attr and ctid_get_thread_unsafe in both images, the only unpaired function of that gap. The release reference _thread_set_allocation_name is 104 bytes: kernel state at +0x158, and an xpacd/cmp/b.eq/brk #0xc472 check after the first autda. Caller: IOGPUFamily (package run 47962235972)."
   }
  ],
  "data": []

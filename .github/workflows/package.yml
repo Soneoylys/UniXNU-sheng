@@ -303,6 +303,8 @@ jobs:
         # XnuPrelink loads every fixtures/fileset-*-symbols.json pinned to the kernelcache. The sheng file names
         # ml_at_interrupt_context (24A446 0xfffffe000aec5fac, called by AppleUSBXHCI and IOPCIFamily), which reference order
         # stopped pairing: its gap has unequal counts and the function makes no calls (package run 44664988530).
+        # It also names thread_set_allocation_name (0xfffffe000ad94e9c, called by IOGPUFamily), whose gap has unequal
+        # lengths (package run 47962235972).
         run: cp device/ci/xnuprelink/fileset-24A446-sheng-symbols.json UniXNU/kits/XnuPrelink/fixtures/
       - name: package
         working-directory: device
