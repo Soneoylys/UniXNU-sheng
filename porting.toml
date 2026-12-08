@@ -377,7 +377,7 @@ result = "The wake backlight waits for two presented frames with a 1500 ms bound
 
 [[area.evidence]]
 kind = "source"
-reference = "package/LegacyDisplayProbe.cpp; board.toml"
+reference = "package/LegacyDisplayProbe.cpp"
 result = "Static analysis of 24A446 QuartzCore, IOMobileFramebuffer, FrontBoardServices, libMobileGestalt, CoreMotion and backboardd extracted with symbols by a lab workflow: the main display's native rotation does not change the canvas or the swap rects, and SwapSetLayer has no rotation argument. backboardd 24A446 rotates the interface through its own orientation locks (BKSHIDServicesLockOrientation, lockDeviceOrientation:deviceOrientation:versionedPID:)."
 
 [[area]]
