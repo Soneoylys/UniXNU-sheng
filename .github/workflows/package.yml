@@ -60,11 +60,14 @@ jobs:
         run: |
           if [ "$RUNNER_ENVIRONMENT" = self-hosted ]; then
             # The self-hosted Intel Mac carries MacPorts LLVM 22, lld, dtc, mtools and ipsw on the PATH of the runner's .env
-            # (~/actions-runner/.env from ~/unixnu-build/env.sh) and a `brew --prefix` shim; nothing is installed here.
+            # (~/actions-runner/.env from ~/unixnu-build/env.sh), glslang 16.7.0 and Bison 3.8.2 built into ~/opt, and a `brew --prefix`
+            # shim; nothing is installed here.
             ok=1
-            for t in clang xcodebuild make git ninja cmake dtc fdtget fdtput aea compression_tool mformat mcopy ipsw                      lld-link llvm-lib llvm-rc llvm-nm llvm-objcopy cargo rustc; do
+            for t in clang xcodebuild make git ninja cmake dtc fdtget fdtput aea compression_tool mformat mcopy ipsw                      lld-link llvm-lib llvm-rc llvm-nm llvm-objcopy cargo rustc glslangValidator bison; do
               command -v "$t" >/dev/null || { echo "missing tool: $t"; ok=0; }
             done
+            # build-turnip-darwin.py needs Bison 3.7 or newer (the IR3 parser); /usr/bin/bison is 2.3. ~/opt/bison comes first on PATH.
+            bison --version | head -1 | awk '{split($NF,v,"."); if (v[1]<3 || (v[1]==3 && v[2]<7)) {print "bison too old: " $NF; exit 1}}' || ok=0
             uname -m; xcodebuild -version | head -1; clang --version | head -1
             [ "$ok" = 1 ]
             exit 0
