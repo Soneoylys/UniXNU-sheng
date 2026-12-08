@@ -154,10 +154,17 @@ jobs:
           # fetch-sources.py adds leading-slash patterns, which the runner's git rejects in cone
           # mode. Clone the locked sources in no-cone mode first; the script then verifies and fills them.
           python3 - <<'PY'
-          import json, subprocess
+          import json, os, shutil, subprocess
           lock = json.load(open('tools/source-lock.json'))
           for name in ('linux', 'freebsd'):
               source, directory = lock[name], 'deps/' + name
+              # A self-hosted runner keeps deps/ (git-ignored) from the previous run: reuse a checkout at the locked commit,
+              # replace any other.
+              if os.path.isdir(directory):
+                  head = subprocess.run(['git', '-C', directory, 'rev-parse', 'HEAD'], capture_output=True, text=True).stdout.strip()
+                  if head == source['commit']:
+                      continue
+                  shutil.rmtree(directory)
               subprocess.run(['git', 'clone', '--depth', '1', '--branch', source['ref'], '--filter=blob:none',
                               '--sparse', source['url'], directory], check=True)
               subprocess.run(['git', '-C', directory, 'sparse-checkout', 'set', '--no-cone', '/.unixnu-placeholder'],
