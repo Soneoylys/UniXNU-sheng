@@ -68,6 +68,16 @@ jobs:
             done
             # build-turnip-darwin.py needs Bison 3.7 or newer (the IR3 parser); /usr/bin/bison is 2.3. ~/opt/bison comes first on PATH.
             bison --version | head -1 | awk '{split($NF,v,"."); if (v[1]<3 || (v[1]==3 && v[2]<7)) {print "bison too old: " $NF; exit 1}}' || ok=0
+            # iPadOS 27 links only versioned arm64e objects; LLVM 19 writes the old ABI (ld: "found architecture 'arm64e.old'").
+            # ~/opt/apple-clang/bin links clang and clang++ to Xcode's.
+            t=$(mktemp -d); echo 'int f(void){return 0;}' > "$t/a.c"
+            clang -target arm64e-apple-ios27.0 -isysroot "$(xcrun --sdk iphoneos --show-sdk-path)" -c "$t/a.c" -o "$t/a.o"
+            otool -hv "$t/a.o" | tail -1 | grep -q ' E USR' || { echo "clang writes unversioned arm64e: $(command -v clang)"; ok=0; }
+            # The workspace persists between runs: actions/checkout cleans each repository but not ignored output inside
+            # submodules (Ath12kWifi out/ kept arm64e.old objects). Keep the deps/ source caches.
+            for repo in device UniXNU uefi-sheng; do
+              git -C "$repo" submodule foreach --recursive --quiet 'git clean -ffdxq -e /deps/'
+            done
             uname -m; xcodebuild -version | head -1; clang --version | head -1
             [ "$ok" = 1 ]
             exit 0
